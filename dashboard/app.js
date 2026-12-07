@@ -439,3 +439,15 @@
     if (e.key === 'Escape' && dialog.open) dialog.close();
   });
 })();
+
+(function () {
+  var R = window.RADAR; if (R && R.insights && R.insights.length) {
+    var host = document.querySelector('.lede') || document.querySelector('.shell') || document.body;
+    var wrap = document.createElement('section');
+    wrap.className = 'insights';
+    var h = document.createElement('h2'); h.textContent = 'Snapshot insights'; wrap.appendChild(h);
+    var ul = document.createElement('ul');
+    R.insights.forEach(function (i) { var li = document.createElement('li'); li.textContent = i.label + ': ' + i.detail; ul.appendChild(li); });
+    wrap.appendChild(ul); host.appendChild(wrap);
+  }
+})();

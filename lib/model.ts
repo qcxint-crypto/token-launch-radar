@@ -644,6 +644,6 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
 // =============================================================================
 
 /** A compact data.js: the dashboard's whole dataset as one script, no fetch and no network. */
-export function dataScript(radar: RadarData): string {
-  return `window.RADAR=${JSON.stringify(radar)};\n`;
+export function dataScript(radar: RadarData, insights: { slug: string; label: string; detail: string }[] = []): string {
+  return `window.RADAR=${JSON.stringify({ ...radar, insights })};\n`;
 }
