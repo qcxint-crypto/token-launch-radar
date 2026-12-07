@@ -99,6 +99,12 @@ tbody tr[data-selected="true"] { background: color-mix(in srgb, var(--accent) 8%
 
 .model { margin-top: var(--step-4); padding: var(--step-5); display: grid; gap: var(--step-3); }
 .formula { font-family: var(--font-num); font-size: 13px; line-height: 1.7; color: var(--muted); overflow-wrap: anywhere; }
+.multiple-table { display: grid; gap: var(--step-2); }
+.multiple-table table { width: auto; min-width: min(420px, 100%); font-size: 13px; }
+.multiple-table th, .multiple-table td { padding: var(--step-2) var(--step-3); }
+.multiple-table th { text-align: left; }
+.multiple-table th[scope="row"] { font-weight: 500; }
+.multiple-table tbody tr { cursor: default; }
 .empty { padding: var(--step-7) var(--step-5); text-align: center; display: grid; gap: var(--step-3); justify-items: center; }
 .empty p { color: var(--muted); }
 .button { min-height: 36px; padding: 0 var(--step-4); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
@@ -123,7 +129,7 @@ tbody tr[data-selected="true"] { background: color-mix(in srgb, var(--accent) 8%
 .equation { display: grid; gap: var(--step-2); font-family: var(--font-num); font-size: 13px; }
 .equation div { display: flex; justify-content: space-between; gap: var(--step-3); }
 .equation span { color: var(--muted); }
-.steps { margin: 0; padding-left: var(--step-5); display: grid; gap: var(--step-3); }
+.steps { margin: 0; padding-left: var(--step-5); display: grid; gap: var(--step-3); max-height: 50vh; overflow-y: auto; }
 .steps li { padding-left: var(--step-1); }
 .steps b { display: block; font-weight: 500; }
 .cost { color: var(--muted); font-size: 12px; font-family: var(--font-num); }

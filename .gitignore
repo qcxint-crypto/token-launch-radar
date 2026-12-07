@@ -1,0 +1,9 @@
+out/
+out2/
+outA/
+outB/
+outR/
+outT/
+snapshot.json
+transcripts.tar.gz
+node_modules/

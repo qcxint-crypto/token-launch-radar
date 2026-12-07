@@ -7,7 +7,34 @@
   var DATA = window.RADAR;
   if (!DATA) return;
   var app = document.getElementById('board');
+
+  // ============================================================
+  // State
+  // ============================================================
+
   var state = { q: '', category: 'all', tab: 'pre-token', sort: 'implied', dir: -1, selected: null };
+
+  function readHash() {
+    var hash = window.location.hash.replace(/^#/, '');
+    if (!hash) return;
+    var params = new URLSearchParams(hash);
+    if (params.get('q')) state.q = params.get('q');
+    if (params.get('p')) state.selected = params.get('p');
+    if (params.get('category')) state.category = params.get('category');
+  }
+  function writeHash() {
+    var params = new URLSearchParams();
+    if (state.q) params.set('q', state.q);
+    if (state.category !== 'all') params.set('category', state.category);
+    if (state.selected) params.set('p', state.selected);
+    var next = params.toString();
+    if (next) window.history.replaceState(null, '', '#' + next);
+    else window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
+
+  // ============================================================
+  // Helpers
+  // ============================================================
 
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
   function fmtUsd(n) {
@@ -25,15 +52,6 @@
     if (days === null || days === undefined) return 'unknown';
     if (days >= 365) return (days / 365).toFixed(1) + 'y';
     return Math.max(0, Math.round(days)) + 'd';
-  }
-  // The model in one function: the page recomputes a row from the snapshot figures and checks the
-  // number board.json carries, so the page's code and the board's data are visibly the same arithmetic.
-  function impliedOf(row, model) {
-    var growth = Math.min(model.growth_cap, Math.max(model.growth_floor, row.change_7d === null || row.change_7d === undefined ? 0 : row.change_7d));
-    var growthMult = 1 + (growth / 100) * model.growth_weight;
-    var age = row.age_days === null || row.age_days === undefined ? model.unknown_age_days : row.age_days;
-    var maturity = model.maturity_floor + (Math.min(Math.max(age, 0), model.maturity_days) / model.maturity_days) * model.maturity_range;
-    return Math.max(1, Math.round(row.tvl_usd * model.base_multiple * growthMult * maturity));
   }
 
   function el(tag, attrs) {
@@ -57,7 +75,31 @@
     return node;
   }
 
-  // The farm plan is the same derivation main.ts writes to board.json: category, chains, TVL and age
+  // ============================================================
+  // Model
+  // ============================================================
+
+  // The base multiple comes from the snapshot's own category medians, never a flat constant.
+  function multipleFor(row) {
+    var cm = DATA.category_multiples || {};
+    var v = cm[row.category || 'Other'];
+    return v === null || v === undefined ? (DATA.global_multiple || 0) : v;
+  }
+  // The model in one function: the page recomputes a row from the snapshot figures and checks the
+  // number board.json carries, so the page's code and the board's data are visibly the same arithmetic.
+  function impliedOf(row, model) {
+    var growth = Math.min(model.growth_cap, Math.max(model.growth_floor, row.change_7d === null || row.change_7d === undefined ? 0 : row.change_7d));
+    var growthMult = 1 + (growth / 100) * model.growth_weight;
+    var age = row.age_days === null || row.age_days === undefined ? model.unknown_age_days : row.age_days;
+    var maturity = model.maturity_floor + (Math.min(Math.max(age, 0), model.maturity_days) / model.maturity_days) * model.maturity_range;
+    return Math.max(1, Math.round(row.tvl_usd * multipleFor(row) * growthMult * maturity));
+  }
+
+  // ============================================================
+  // Farm plan
+  // ============================================================
+
+  // The farm plan mirrors the derivation main.ts writes to board.json: category, chains, TVL and age
   // decide the action, the capital, the hold and every cost and time. No name is special-cased.
   function chainOf(p) { return p.chains && p.chains.length > 0 ? p.chains[0] : 'its main chain'; }
   function capitalFor(p) {
@@ -75,16 +117,23 @@
   function actionFor(p, capital, chain) {
     var c = (p.category || '').toLowerCase();
     var name = p.name;
+    if (c.indexOf('liquid restak') >= 0) return 'Restake $' + capital + ' of ETH or the protocol\'s liquid token through ' + name + ' on ' + chain + ' and keep the LRT receipt.';
+    if (c.indexOf('restak') >= 0 && c.indexOf('btc') >= 0) return 'Restake wBTC or a BTC-backed derivative through ' + name + ' on ' + chain + ' and keep the restaking receipt.';
+    if (c.indexOf('liquid stak') >= 0) return 'Stake $' + capital + ' of the chain\'s native asset through ' + name + ' on ' + chain + ' and receive the liquid token.';
+    if (c.indexOf('canonical bridge') >= 0) return 'Bridge $' + capital + ' of USDC from Ethereum to ' + chain + ' using ' + name + ' and use the bridged funds in its destination app.';
+    if (c.indexOf('cross chain bridge') >= 0) return 'Bridge $' + capital + ' of USDT across chains using ' + name + ' and deploy the bridged funds in its destination app.';
+    if (c.indexOf('bridge') >= 0) return 'Bridge $' + capital + ' of USDC to ' + chain + ' through ' + name + ' and use the bridged funds in its app.';
+    if (c.indexOf('liquidity manager') >= 0) return 'Deposit $' + capital + ' into ' + name + '\'s LP management pool on ' + chain + ' and hold the shares.';
+    if (c.indexOf('collateral management') >= 0) return 'Deposit collateral assets to ' + name + ' on ' + chain + ' and manage the collateral position.';
     if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0) return 'Supply $' + capital + ' of USDC to ' + name + ' on ' + chain + ' and keep the position open.';
     if (c.indexOf('dex') >= 0 || c.indexOf('yield') >= 0 || c.indexOf('leveraged farm') >= 0) return 'Provide $' + capital + ' of liquidity to ' + name + "'s main pool on " + chain + ' and keep the position open.';
-    if (c.indexOf('bridge') >= 0) return 'Bridge $' + capital + ' of USDC to ' + chain + ' through ' + name + ' and use the bridged funds in its app.';
-    if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) return "Stake $" + capital + " of the chain's staking asset through " + name + ' and keep the receipt.';
     if (c.indexOf('perpetual') >= 0 || c.indexOf('derivative') >= 0) return 'Deposit $' + capital + ' of USDC as margin on ' + name + ' and open one small hedge.';
     if (c.indexOf('prediction') >= 0) return 'Fund $' + capital + ' and place one market position on ' + name + '.';
     if (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0) return 'Deposit $' + capital + ' into a ' + name + ' vault on ' + chain + ' and keep the shares.';
     if (c.indexOf('stable') >= 0) return 'Mint or deposit $' + capital + ' of the stable asset through ' + name + ' on ' + chain + '.';
     if (c.indexOf('rwa') >= 0) return "Mint $" + capital + " of the protocol's yield asset on " + chain + ' and hold it.';
     if (c.indexOf('insurance') >= 0) return 'Buy $' + capital + ' of cover from ' + name + ' on ' + chain + ' and keep the policy.';
+    if (c.indexOf('chain') >= 0) return 'Interact with ' + name + ' on ' + chain + ' using the amount that fits your capital budget.';
     return 'Deposit $' + capital + ' of USDC into ' + name + ' on ' + chain + ' and keep the position open.';
   }
   function stepText(step) {
@@ -95,35 +144,36 @@
   }
   function farmSteps(p) {
     var chain = chainOf(p);
+    var secondChain = p.chains && p.chains.length > 1 ? p.chains[1] : null;
     var capital = capitalFor(p);
     var hold = holdDaysFor(p.age_days);
-    return [
+    var steps = [
       { text: 'Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.', cost: 'under $3 of gas for the first transaction', time: '5 minutes' },
       { text: actionFor(p, capital, chain), cost: '$' + capital + ' of capital and about $' + (capital >= 150 ? 8 : 4) + ' of gas', time: '15 minutes to set up' },
       { text: 'Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.', cost: 'about $2 of gas a week', time: '10 minutes a week' },
-      { text: 'Hold the position for at least ' + hold + ' days so the activity is counted in more than one snapshot.', cost: 'the $' + capital + ' stays in the position', time: hold + ' days' },
+      { text: 'Hold the position on ' + chain + ' for at least ' + hold + ' days so the activity is counted in more than one snapshot.', cost: 'the $' + capital + ' stays in the position', time: hold + ' days' },
       { text: "Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes.", cost: 'no fee to check, and never pay to claim', time: '10 minutes' },
       { text: 'Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.', cost: 'nothing but the log', time: '5 minutes' }
-    ].map(stepText);
+    ];
+    if (secondChain !== null) {
+      steps.push({ text: 'Deploy a second, smaller tranche on ' + secondChain + ' as well, sized separately, so the activity shows on that chain too.', cost: 'about $' + Math.max(20, Math.round(capital / 4)) + ' of extra capital and $' + (capital >= 150 ? 8 : 4) + ' of gas', time: '20 minutes' });
+    }
+    if (p.change_7d !== null && p.change_7d !== undefined) {
+      if (p.change_7d > 20) {
+        steps.push({ text: 'TVL is hot, up ' + Math.round(p.change_7d) + '% this week. Size the position down to a quarter of the plan and only grow it if the inflow holds.', cost: 'a quarter, about $' + Math.max(10, Math.round(capital / 4)) + ', not the whole $' + capital, time: '10 minutes to review' });
+      } else if (p.change_7d < -30) {
+        steps.push({ text: 'TVL is bleeding, down ' + Math.round(p.change_7d) + '% this week. Check the protocol\'s own page for the reason before depositing anything.', cost: 'nothing until you confirm the outflow', time: '10 minutes of checking' });
+      }
+    }
+    if (p.age_days === null || p.age_days === undefined) {
+      steps.push({ text: "The protocol's age is not recorded in the index. Verify on its own site how long it has run before committing funds.", cost: 'nothing for the check', time: '10 minutes' });
+    }
+    return steps.map(stepText);
   }
 
-  function readHash() {
-    var hash = window.location.hash.replace(/^#/, '');
-    if (!hash) return;
-    var params = new URLSearchParams(hash);
-    if (params.get('q')) state.q = params.get('q');
-    if (params.get('p')) state.selected = params.get('p');
-    if (params.get('category')) state.category = params.get('category');
-  }
-  function writeHash() {
-    var params = new URLSearchParams();
-    if (state.q) params.set('q', state.q);
-    if (state.category !== 'all') params.set('category', state.category);
-    if (state.selected) params.set('p', state.selected);
-    var next = params.toString();
-    if (next) window.history.replaceState(null, '', '#' + next);
-    else window.history.replaceState(null, '', window.location.pathname + window.location.search);
-  }
+  // ============================================================
+  // Rendering
+  // ============================================================
 
   function rows() {
     var q = state.q.trim().toLowerCase();
@@ -281,17 +331,56 @@
     );
   }
 
+  function render() {
+    app.textContent = '';
+    var shell = el('div', { class: 'shell' });
+    shell.appendChild(header());
+    shell.appendChild(lede());
+    shell.appendChild(controls());
+    shell.appendChild(state.tab === 'pre-token' ? boardTable() : liveTable());
+    if (state.tab === 'pre-token') shell.appendChild(modelPanel());
+    app.appendChild(shell);
+    app.setAttribute('aria-busy', 'false');
+    if (!dialog.isConnected) app.appendChild(dialog);
+    if (state.selected) openDetail(state.selected);
+  }
+
+  // ============================================================
+  // Model panel
+  // ============================================================
+
   function modelPanel() {
     var m = DATA.model;
+    var cm = DATA.category_multiples || {};
+    var global = DATA.global_multiple;
+    var rows = Object.keys(cm).filter(function (k) { return k !== '__global__'; }).sort(function (a, b) { return cm[b] - cm[a]; }).map(function (k) {
+      return el('tr', null, el('td', { text: k }), el('td', { class: 'num', text: String(cm[k]) }));
+    });
+    var table = el('table', { class: 'multiples' },
+      el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Category' }), el('th', { scope: 'col', text: 'Base multiple' }))),
+      el('tbody', null, rows.length ? rows : el('tr', null, el('td', { colspan: '2', text: 'no categories in this snapshot' }))),
+      el('tfoot', null, el('tr', null, el('th', { scope: 'row', text: 'Global (fallback)' }), el('td', { class: 'num', text: String(global) })))
+    );
+    var distinct = Object.keys(DATA.rows.reduce(function (acc, r) { acc[String(Math.round(multipleFor(r) * 1e4) / 1e4)] = true; return acc; }, {}));
     return el('section', { class: 'panel model' },
       el('h2', { text: 'How implied value is computed' }),
       el('p', { class: 'sub', text: 'Every row is scored by one function of the snapshot figures. No protocol name is special-cased, and no row is hand-picked.' }),
       el('div', { class: 'formula' },
-        'implied = round( tvl_usd x ' + m.base_multiple + ' x (1 + clamp(change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / 100 x ' + m.growth_weight + ') x (' + m.maturity_floor + ' + min(age_days, ' + m.maturity_days + ') / ' + m.maturity_days + ' x ' + m.maturity_range + ') )'
+        'implied = round( tvl_usd x M(category) x (1 + clamp(change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / 100 x ' + m.growth_weight + ') x (' + m.maturity_floor + ' + min(age_days, ' + m.maturity_days + ') / ' + m.maturity_days + ' x ' + m.maturity_range + ') )'
       ),
+      el('p', { class: 'sub', text: 'M(category) is the base multiple this row uses: the median of its category\'s live protocols\' market-cap / TVL ratio in this snapshot (each ratio clamped to 0.02–3.0), shrunk toward the global median of ' + global + ' with weight K = 6, so categories with few protocols stay near the global ratio: M = (n · catMedian + 6 · global) / (n + 6). A protocol with no matching category uses the global multiple.' }),
+      el('div', { class: 'multiple-table' },
+        el('h3', { text: 'Base multiple per category' }),
+        table
+      ),
+      el('p', { class: 'sub', text: 'The board used ' + distinct.length + ' distinct base multiple' + (distinct.length === 1 ? '' : 's') + ' across its ' + DATA.rows.length + ' rows.' }),
       el('p', { class: 'sub', text: 'TVL and seven-day growth come from the snapshot. Age is the time since the protocol was first listed, the best record of how long it has run with no token; an unlisted age uses ' + m.unknown_age_days + ' days. The early radar is every pre-token protocol below the watchlist floor, by TVL, and the live-token protocols are set aside with their market caps shown.' })
     );
   }
+
+  // ============================================================
+  // Detail drawer
+  // ============================================================
 
   var dialog = el('dialog', { class: 'detail', id: 'detail', 'aria-labelledby': 'detail-title' });
   dialog.addEventListener('close', function () { state.selected = null; writeHash(); });
@@ -319,6 +408,7 @@
         el('div', null, el('span', { text: 'Age with no token' }), el('b', { class: 'num', text: fmtAge(row.age_days) })),
         el('div', null, el('span', { text: 'Growth multiplier' }), el('b', { class: 'num', text: String(row.growth_multiplier) })),
         el('div', null, el('span', { text: 'Maturity multiplier' }), el('b', { class: 'num', text: String(row.maturity_multiplier) })),
+        el('div', null, el('span', { text: 'Base multiple' }), el('b', { class: 'num', text: String(Math.round(multipleFor(row) * 1e4) / 1e4) })),
         el('div', null, el('span', { text: 'Implied value' }), el('b', { class: 'num', text: fmtUsd(row.implied_value_usd) }))
       ),
       el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the same function scores every protocol. The page recomputes this row as ' + fmtUsd(impliedOf(row, DATA.model)) + (impliedOf(row, DATA.model) === row.implied_value_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.' })
@@ -339,19 +429,9 @@
     }
   }
 
-  function render() {
-    app.textContent = '';
-    var shell = el('div', { class: 'shell' });
-    shell.appendChild(header());
-    shell.appendChild(lede());
-    shell.appendChild(controls());
-    shell.appendChild(state.tab === 'pre-token' ? boardTable() : liveTable());
-    if (state.tab === 'pre-token') shell.appendChild(modelPanel());
-    app.appendChild(shell);
-    app.setAttribute('aria-busy', 'false');
-    if (!dialog.isConnected) app.appendChild(dialog);
-    if (state.selected) openDetail(state.selected);
-  }
+  // ============================================================
+  // Init
+  // ============================================================
 
   readHash();
   render();
